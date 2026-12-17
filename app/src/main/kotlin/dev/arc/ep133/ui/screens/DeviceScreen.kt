@@ -1,5 +1,15 @@
 package dev.arc.ep133.ui.screens
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.TextOverflow
+import dev.arc.ep133.features.PadNotes
+import dev.arc.ep133.features.PhysicalPad
+import dev.arc.ep133.text.SettingsText
+import dev.arc.ep133.ui.components.describe
+import dev.arc.ep133.ui.components.plateRow
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -942,7 +952,11 @@ private fun ProjectPanel(p: ProjectEntry, b: BrowserUi, names: Map<Int, String>,
 
 private val PanelCorner = 18.dp
 
-/** The upload sheet: one row per picked file, with its target slot. */
+/**
+ * The upload sheet: a glass that counts the files and draws the pads they go
+ * on, then one line per picked file: its pad (a key that switches it), its
+ * name and its slot.
+ */
 @Composable
 fun ColumnScope.UploadSheetContent(
     draft: List<UploadDraftItem>,
@@ -961,71 +975,84 @@ fun ColumnScope.UploadSheetContent(
 ) {
     val c = LocalArcColors.current
     Text(FeatureText.UPLOAD_TITLE, style = ArcType.heading, color = c.ink)
-    Text(FeatureText.UPLOAD_HINT, style = ArcType.small, color = c.graphite)
     val usable = draft.filter { it.wav != null }
     val slots = usable.mapNotNull { it.slot }
     val dup = slots.groupBy { it }.entries.firstOrNull { it.value.size > 1 }?.key
     // The files named for pads: one switch for them all, the project they go to, or why they can't.
     val named = usable.filter { it.pad != null }
-    val canPad = padsTarget?.project != null
-    val dupPad = if (canPad) ChopKit.duplicatePad(named.filter { it.toPad }.map { it.pad!! }) else null
+    val project = padsTarget?.project
+    val canPad = project != null
+    val going = if (canPad) named.filter { it.toPad } else emptyList()
+    val dupPad = ChopKit.duplicatePad(going.map { it.pad!! })
     if (named.isEmpty()) {
+        Text(FeatureText.UPLOAD_HINT, style = ArcType.small, color = c.graphite)
         Text(FeatureText.KIT_HINT, style = ArcType.small, color = c.graphite)
     } else {
-        val on = canPad && named.any { it.toPad }
+        KitGlass(usable.size, named.map { it.pad!! }.toSet(), going.map { it.pad!! }.toSet(), project, hasCard)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                padsTarget?.project?.let { FeatureText.padsOf(it) } ?: FeatureText.padsWait(padsTarget?.why.orEmpty()),
+                if (canPad) FeatureText.PADS_RESET else FeatureText.padsWait(padsTarget?.why.orEmpty()),
                 style = ArcType.small, color = c.graphite, modifier = Modifier.weight(1f),
             )
-            if (canPad) SwitchChip(FeatureText.PUT_ON_PADS, FeatureText.PUT_ON_PADS, on) { onPads(!on) }
+            if (canPad) SwitchChip(FeatureText.PUT_ON_PADS, FeatureText.PUT_ON_PADS, going.isNotEmpty()) { onPads(going.isEmpty()) }
         }
     }
-    if (hasCard) Text(FeatureText.KIT_WITH_CARD, style = ArcType.small, color = c.graphite)
-    for ((i, item) in draft.withIndex()) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(c.key)
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            OneLine(item.name, ArcType.bold, c.ink)
-            if (item.name != item.fileName) OneLine(item.fileName, ArcType.small, c.graphite)
-            if (item.error != null) {
-                Text(FeatureText.unusable(item.error), style = ArcType.small, color = c.danger)
-            } else {
-                // The field keeps what is typed; the slot is only set when it is a valid number.
-                var text by rememberSaveable(i, item.fileName) { mutableStateOf(item.slot?.toString().orEmpty()) }
-                ArcField(
-                    FeatureText.SLOT,
-                    text,
-                    { v ->
-                        val digits = v.filter { it.isDigit() }.take(3)
-                        text = digits
-                        onSlot(i, digits.toIntOrNull()?.takeIf { it in SampleUpload.FIRST_SLOT..SampleUpload.LAST_SLOT })
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                )
+    // The files, as one block of lines under their column heads.
+    Column {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (named.isNotEmpty()) Text(FeatureText.COL_PAD, style = ArcType.caps.copy(fontSize = 11.sp), color = c.graphite, modifier = Modifier.width(PadKeyWidth))
+            Text(FeatureText.COL_SOUND, style = ArcType.caps.copy(fontSize = 11.sp), color = c.graphite, modifier = Modifier.weight(1f))
+            Text(FeatureText.SLOT.uppercase(), style = ArcType.caps.copy(fontSize = 11.sp), color = c.graphite, modifier = Modifier.width(SlotWidth + 10.dp + TrimWidth))
+        }
+        for ((i, item) in draft.withIndex()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .plateRow(i == 0, i == draft.lastIndex, c.key, c.graphite.copy(alpha = 0.22f))
+                    .heightIn(min = 60.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (named.isNotEmpty()) {
+                    Box(Modifier.width(PadKeyWidth)) {
+                        item.pad?.takeIf { item.error == null }?.let { pad ->
+                            PadKey(FeatureText.padName(pad.groupLetter, pad.label), item.toPad && canPad, canPad) { onToPad(i, !item.toPad) }
+                        }
+                    }
+                }
+                // What the line says under the name: why it can't go, what it replaces or how much of it goes.
+                val t = item.trim
                 val note = when {
+                    item.error != null -> FeatureText.unusable(item.error)
                     item.slot == null -> FeatureText.NO_FREE_SLOT
                     occupied.containsKey(item.slot) -> FeatureText.replaces(occupied.getValue(item.slot))
+                    t != null -> FeatureText.trimmed(SampleTrim.seconds(t.last + 1 - t.first, item.sampleRate))
                     else -> ""
                 }
-                if (note.isNotEmpty()) Text(note, style = ArcType.small, color = c.graphite)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // The pad the file's name says, as a switch, where the pads can be set.
-                    item.pad?.takeIf { canPad }?.let { pad ->
-                        val name = FeatureText.padName(pad.groupLetter, pad.label)
-                        SwitchChip(name, FeatureText.onPad(name), item.toPad) { onToPad(i, !item.toPad) }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    // A long name wraps once where nothing sits under it.
+                    Text(item.name, style = ArcType.fieldLabel, color = c.ink, maxLines = if (note.isEmpty()) 2 else 1, overflow = TextOverflow.Ellipsis)
+                    if (note.isNotEmpty()) {
+                        Text(note, style = ArcType.tiny, color = if (item.error != null) c.danger else c.graphite, maxLines = if (item.error != null) 3 else 2, overflow = TextOverflow.Ellipsis)
                     }
-                    val t = item.trim
-                    Text(
-                        if (t != null) FeatureText.trimmed(SampleTrim.seconds(t.last + 1 - t.first, item.sampleRate)) else "",
-                        style = ArcType.small, color = c.graphite, modifier = Modifier.weight(1f),
+                }
+                if (item.error == null) {
+                    // The field keeps what is typed; the slot is only set when it is a valid number.
+                    var text by rememberSaveable(i, item.fileName) { mutableStateOf(item.slot?.toString().orEmpty()) }
+                    ArcField(
+                        null,
+                        text,
+                        { v ->
+                            val digits = v.filter { it.isDigit() }.take(3)
+                            text = digits
+                            onSlot(i, digits.toIntOrNull()?.takeIf { it in SampleUpload.FIRST_SLOT..SampleUpload.LAST_SLOT })
+                        },
+                        modifier = Modifier.width(SlotWidth).describe(FeatureText.slotFor(item.name)),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        background = c.shell,
                     )
-                    ArcKey(FeatureText.TRIM, { onTrim(i) }, size = KeySize.Small, enabled = !busy)
+                    ArcKey(FeatureText.TRIM, { onTrim(i) }, Modifier.width(TrimWidth), size = KeySize.Small, enabled = !busy)
                 }
             }
         }
@@ -1036,4 +1063,87 @@ fun ColumnScope.UploadSheetContent(
     val ok = ready.isNotEmpty() && ready.size == usable.size && dup == null && dupPad == null && !busy
     ArcKey(FeatureText.uploadButton(if (dup == null) ready.size else 0), onUpload, Modifier.fillMaxWidth(), style = KeyStyle.Signal, enabled = ok)
     ArcKey(Strings.CANCEL, onCancel, Modifier.fillMaxWidth(), style = KeyStyle.Quiet)
+}
+
+private val PadKeyWidth = 52.dp
+private val SlotWidth = 64.dp
+private val TrimWidth = 68.dp
+
+/**
+ * A file's pad as a key: its light and name lit while the sound goes on the
+ * pad, dark while it is only uploaded. Without [enabled] (the pads can't be
+ * set yet) it is the pad's name alone.
+ */
+@Composable
+private fun PadKey(name: String, on: Boolean, enabled: Boolean, onToggle: () -> Unit) {
+    val c = LocalArcColors.current
+    if (!enabled) {
+        Text(name, style = ArcType.capsKeySmall, color = c.graphite, maxLines = 1)
+        return
+    }
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    Row(
+        Modifier
+            .padding(bottom = 3.dp)
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .cap(c.shell, c.keyEdge, RoundedCornerShape(8.dp), capPress(pressed))
+            .clickable(interactionSource = source, indication = null, role = Role.Switch, onClick = onToggle)
+            .semantics {
+                contentDescription = FeatureText.onPad(name)
+                stateDescription = if (on) SettingsText.ON else SettingsText.OFF
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+    ) {
+        Canvas(Modifier.size(7.dp)) { drawCircle(if (on) c.signal else c.graphite.copy(alpha = 0.45f)) }
+        Text(name, style = ArcType.capsKeySmall, color = if (on) c.ink else c.graphite, maxLines = 1)
+    }
+}
+
+/**
+ * The kit on the device's display: how many files and pads, the project, and
+ * the four groups' keypads as printed (7 8 9 / 4 5 6 / 1 2 3 / . 0 ENTER),
+ * a pad lit where a file goes on it, outlined where its file is switched off.
+ */
+@Composable
+private fun KitGlass(files: Int, named: Set<PhysicalPad>, going: Set<PhysicalPad>, project: Int?, hasCard: Boolean) {
+    val c = LocalArcColors.current
+    DisplayPanel(Modifier.fillMaxWidth().describe(FeatureText.kitSpoken(files, going.size, project, hasCard))) {
+        Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(FeatureText.kitFiles(files), style = ArcType.caps, color = c.displayInk)
+                Text(FeatureText.kitPads(going.size, project), style = ArcType.caps, color = if (going.isEmpty()) c.displayDim else c.displayInk)
+                if (hasCard) Text(FeatureText.KIT_CARD, style = ArcType.caps, color = c.signal)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (g in 0..3) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Canvas(Modifier.size(width = 41.dp, height = 55.dp)) {
+                            val cell = 11.dp.toPx()
+                            val gap = 4.dp.toPx()
+                            val r = CornerRadius(2.5.dp.toPx())
+                            for ((row, offsets) in PadNotes.ROWS.withIndex()) {
+                                for ((col, offset) in offsets.withIndex()) {
+                                    val pad = PhysicalPad(g, offset)
+                                    val at = Offset(col * (cell + gap), row * (cell + gap))
+                                    val box = androidx.compose.ui.geometry.Size(cell, cell)
+                                    when (pad) {
+                                        in going -> drawRoundRect(c.displayInk, at, box, r)
+                                        in named -> {
+                                            val w = 1.5.dp.toPx()
+                                            drawRoundRect(c.displayDim, Offset(at.x + w / 2, at.y + w / 2), androidx.compose.ui.geometry.Size(cell - w, cell - w), r, style = Stroke(w))
+                                        }
+                                        else -> drawRoundRect(c.segmentOff, at, box, r)
+                                    }
+                                }
+                            }
+                        }
+                        Text(('A' + g).toString(), style = ArcType.caps.copy(fontSize = 11.sp), color = if (going.any { it.group == g }) c.displayInk else c.displayDim)
+                    }
+                }
+            }
+        }
+    }
 }
