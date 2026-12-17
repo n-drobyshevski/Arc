@@ -110,7 +110,12 @@ data class BrowserUi(
     val reading: String? = null,
     /** WAV files picked for upload, waiting for their slots to be confirmed. */
     val draft: List<UploadDraftItem>? = null,
+    /** The beat card a picked kit's zip came with ([dev.arc.ep133.features.ChopKit]); its sheet opens after the upload. */
+    val draftCard: String? = null,
 )
+
+/** Where a kit's pads are set: [project], or [why] they can't be yet. */
+data class KitTarget(val project: Int?, val why: String?)
 
 /** One picked file. [error] is set when it can't be uploaded (not a usable WAV). */
 data class UploadDraftItem(
@@ -123,6 +128,10 @@ data class UploadDraftItem(
     val trim: IntRange? = null,
     /** The file's sample rate, for showing trim times (0 when unusable). */
     val sampleRate: Long = 0,
+    /** The pad the file's name says ("A7_kick.wav"), or null. */
+    val pad: dev.arc.ep133.features.PhysicalPad? = null,
+    /** Whether the sound also goes on [pad] after the upload. */
+    val toPad: Boolean = true,
 )
 
 /** Sound search across saved backups: the query, its results, and whether older backups are still being indexed. */
@@ -1404,12 +1413,17 @@ class ArcController(
         }
     }
 
-    /** Reads picked files and proposes a free slot for each. */
+    /**
+     * Reads picked files and proposes a free slot for each. A zip is taken as a kit
+     * ([dev.arc.ep133.features.ChopKit]): its WAVs become rows, and its beat card, if it has one, opens after the
+     * upload. A file named for a pad ("A7_kick.wav") is set to go on that pad and named without it.
+     */
     fun pickForUpload(uris: List<android.net.Uri>): Job = scope.launch {
         if (uris.isEmpty()) return@launch
         val occupied = _state.value.browser.contents?.occupiedSlots ?: emptySet()
         val taken = HashSet<Int>()
         val items = ArrayList<UploadDraftItem>()
+        var card: String? = null
         for (uri in uris) {
             val (fileName, _) = withContext(Dispatchers.IO) { dev.arc.ep133.files.Files.describe(context, uri) }
             val bytes = try {
@@ -1419,9 +1433,22 @@ class ArcController(
                 items.add(UploadDraftItem(fileName, SampleUpload.nameFor(fileName), null, null, e.message ?: e.toString()))
                 continue
             }
-            items.add(draftItem(fileName, bytes, occupied, taken))
+            if (dev.arc.ep133.features.ChopKit.isZip(bytes)) {
+                val kit = try {
+                    withContext(Dispatchers.Default) { dev.arc.ep133.features.ChopKit.unzip(bytes) }
+                } catch (e: Throwable) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    items.add(UploadDraftItem(fileName, SampleUpload.nameFor(fileName), null, null, e.message ?: e.toString()))
+                    continue
+                }
+                if (kit.files.isEmpty()) items.add(UploadDraftItem(fileName, SampleUpload.nameFor(fileName), null, null, FeatureText.KIT_EMPTY))
+                for (f in kit.files) items.add(draftItem(f.fileName, f.bytes, occupied, taken))
+                if (card == null) card = kit.card
+            } else {
+                items.add(draftItem(fileName, bytes, occupied, taken))
+            }
         }
-        _state.update { it.copy(browser = it.browser.copy(draft = items)) }
+        _state.update { it.copy(browser = it.browser.copy(draft = items, draftCard = card)) }
     }
 
     /** One file for the upload sheet, with the next free slot (marked [taken]); flagged when it isn't a usable WAV. */
@@ -1429,7 +1456,8 @@ class ArcController(
         val w = withContext(Dispatchers.Default) { Wav.decode(bytes) } // fail early on files that are not usable WAVs
         val slot = SampleUpload.nextFree(occupied, taken)
         if (slot != null) taken.add(slot)
-        UploadDraftItem(fileName, SampleUpload.nameFor(fileName), slot, bytes, null, sampleRate = w.sampleRate)
+        val pad = dev.arc.ep133.features.ChopKit.padOf(fileName)?.pad
+        UploadDraftItem(fileName, dev.arc.ep133.features.ChopKit.nameFor(fileName), slot, bytes, null, sampleRate = w.sampleRate, pad = pad)
     } catch (e: Throwable) {
         if (e is kotlinx.coroutines.CancellationException) throw e
         UploadDraftItem(fileName, SampleUpload.nameFor(fileName), null, null, e.message ?: e.toString())
@@ -1439,6 +1467,34 @@ class ArcController(
         _state.update { st ->
             val d = st.browser.draft ?: return@update st
             st.copy(browser = st.browser.copy(draft = d.mapIndexed { i, item -> if (i == index) item.copy(slot = slot) else item }))
+        }
+    }
+
+    /** Whether the file at [index] also goes on the pad its name says. */
+    fun setDraftToPad(index: Int, on: Boolean) {
+        _state.update { st ->
+            val d = st.browser.draft ?: return@update st
+            st.copy(browser = st.browser.copy(draft = d.mapIndexed { i, item -> if (i == index) item.copy(toPad = on) else item }))
+        }
+    }
+
+    /** PUT ON PADS on the upload sheet: every file named for a pad goes on it, or none does. */
+    fun setDraftPads(on: Boolean) {
+        _state.update { st ->
+            val d = st.browser.draft ?: return@update st
+            st.copy(browser = st.browser.copy(draft = d.map { if (it.pad != null) it.copy(toPad = on) else it }))
+        }
+    }
+
+    /**
+     * Where the upload sheet's pads would be set: the project Live shows, or why they can't be yet (no EP-133, a
+     * project not read, as [padTargetOrWhy] says for EDIT). Null with no file named for a pad.
+     */
+    fun draftPadsTarget(draft: List<UploadDraftItem>): KitTarget? {
+        val pad = draft.firstOrNull { it.pad != null && it.wav != null }?.pad ?: return null
+        return when (val w = padTargetOrWhy(pad)) {
+            is PadTargetOrWhy.Found -> KitTarget(w.target.project, null)
+            is PadTargetOrWhy.Why -> KitTarget(null, w.text)
         }
     }
 
@@ -7682,7 +7738,7 @@ class ArcController(
     }
 
     fun dropDraft() {
-        _state.update { it.copy(browser = it.browser.copy(draft = null)) }
+        _state.update { it.copy(browser = it.browser.copy(draft = null, draftCard = null)) }
     }
 
     fun uploadDraft(): Job = scope.launch {
@@ -7690,10 +7746,39 @@ class ArcController(
         val draft = _state.value.browser.draft ?: return@launch
         val items = draft.filter { it.wav != null && it.slot != null }.map { UploadItem(it.slot!!, it.name, it.wav!!, it.trim) }
         if (items.isEmpty()) return@launch
-        _state.update { it.copy(browser = it.browser.copy(draft = null)) }
+        // The pads the files' names say, each with the slot its sound goes into.
+        val pads = draft.filter { it.wav != null && it.slot != null && it.pad != null && it.toPad }.map { it.pad!! to it.slot!! }
+        val card = _state.value.browser.draftCard
+        _state.update { it.copy(browser = it.browser.copy(draft = null, draftCard = null)) }
         val done = runTask(Strings.UPLOADING) { onProgress, signal -> SampleUpload.upload(s, items, onProgress, signal) }
-        if (done != null) toast(Strings.uploaded(done.sounds))
         refreshAll(quiet = true)
+        if (done == null) return@launch
+        if (pads.isEmpty()) {
+            toast(Strings.uploaded(done.sounds))
+        } else {
+            // Live's names follow the new sounds before its pads take them.
+            mirror?.let { m -> _state.value.browser.contents?.let { c -> setLiveSounds(m, c.sounds) } }
+            var set = 0
+            var why: String? = null
+            for ((pad, slot) in pads) {
+                val t = when (val w = padTargetOrWhy(pad)) {
+                    is PadTargetOrWhy.Found -> w.target
+                    is PadTargetOrWhy.Why -> null.also { why = why ?: w.text }
+                }
+                if (t == null) continue
+                val w = writePadQuiet(t, slot)
+                if (w.ok) {
+                    set++
+                    recordingsOverwritten(t)
+                } else {
+                    why = why ?: w.error ?: dev.arc.ep133.text.MirrorText.EDIT_OFFLINE
+                }
+            }
+            val text = FeatureText.uploadedOnPads(done.sounds, set)
+            why?.let { toast(text + " " + FeatureText.padsNotSet(pads.size - set, it), error = true) } ?: toast(text)
+        }
+        // The kit's beat card: its sheet opens on Live, read against the pads as they are now.
+        card?.let { receiveBeat(it) }
     }
 
     /** Compares the backup with the device for this selection; the result shows in the restore sheet. */

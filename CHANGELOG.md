@@ -7,6 +7,7 @@ version fixes bugs. The version itself is set in `version.properties`.
 ## [Unreleased]
 
 ### Added
+- Android: **kits in Add samples.** Files named for their pads (`A7_kick.wav`, `B7_bass.wav`), picked together or as one zip, are uploaded and put on those pads of the project Live shows in one step. Each such row has a pad switch, **PUT ON PADS** switches them all, and the sound is named without the pad. A zip's ARC BEAT card (`.txt` or `.md`) opens on the beat card sheet after the upload. With the project not read yet the sheet says why and only uploads. The arc-beats skill names its chops this way. Not on the web yet.
 - **Copy for Claude** on a project's Pads, a backup's Contents and Compare (Android and web): copies the pads as `sound` lines, the sound list or the comparison as plain text the `arc-beats` skill reads. Nothing is sent anywhere by arc.
 - `mcp/`: a Claude connector (MCP server on Vercel) whose `show_beat_card` tool previews an ARC BEAT card in the chat as an interactive MCP App: step grid, mute and solo, tempo and swing, Play with stand-in sounds, problems by line. Preview only; it never reaches the EP-133. The parser, `web/src/core/formats/beatCard.ts`, is a web-only addition with no Kotlin twin (like `guideData.ts`) and agrees with the skill's `beatcard.py` on every card.
 - `npm run gen:skill` in `web/` generates the skill's `ep133-guide.md` from arc's shortcut guide; `docs/arc-beats-skill-changes.md` lists corrections for the skill.

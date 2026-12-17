@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity() {
      */
     private var pendingSave: String? = null
 
-    // Sample upload: pick one or more audio files (only WAV can be read; others are flagged).
+    // Sample upload: pick one or more audio files (only WAV can be read; others are flagged), or a zip of them (a kit).
     private val samplesLauncher = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         controller.pickForUpload(uris)
     }
@@ -1631,7 +1631,7 @@ class MainActivity : ComponentActivity() {
                             onRefresh = { controller.refreshBrowser() },
                             onSoundDetails = { controller.loadSoundDetails(it) },
                             onProjectSounds = { controller.loadProjectSounds(it) },
-                            onAddSamples = { samplesLauncher.launch(arrayOf("audio/*", "application/octet-stream")) },
+                            onAddSamples = { samplesLauncher.launch(arrayOf("audio/*", "application/zip", "application/octet-stream")) },
                             onPads = { n -> padsFor = "device:$n" },
                             playing = playing,
                             onPlay = { controller.playDeviceSound(it) },
@@ -1898,6 +1898,10 @@ class MainActivity : ComponentActivity() {
                                 onUpload = { withNotifications { controller.uploadDraft() } },
                                 onCancel = { controller.dropDraft() },
                                 onTrim = { trimIndex = it },
+                                padsTarget = controller.draftPadsTarget(d),
+                                hasCard = state.browser.draftCard != null,
+                                onToPad = controller::setDraftToPad,
+                                onPads = controller::setDraftPads,
                             )
                         }
                     }

@@ -610,7 +610,7 @@ private fun PutOnPadsChip(on: Boolean, count: Int, onToggle: () -> Unit) =
  * [description] and its state.
  */
 @Composable
-private fun SwitchChip(text: String, description: String, on: Boolean, onToggle: () -> Unit) {
+internal fun SwitchChip(text: String, description: String, on: Boolean, onToggle: () -> Unit) {
     val c = LocalArcColors.current
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()

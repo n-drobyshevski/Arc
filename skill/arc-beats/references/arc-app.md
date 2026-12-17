@@ -16,6 +16,14 @@ Back up every sound and project on the device to a `.pak` file on the phone, res
 
 Browse the connected device's projects and sounds, play a sound on the phone, see which sound is on each pad of a project. Reading and writing here is real: it changes the EP-133.
 
+**Add samples** (a key in the Device header) loads WAV files into sample slots, each into the next free slot unless the user changes it. On Android it also takes a **kit**: files named for their pads, picked together or as one zip.
+
+- A name that starts with a pad, then `_`, `-` or a space, sets that pad: `A7_kick.wav` goes on A7 and is named `kick`. The pad is a capital A to D and the key as printed (1 to 9, 0, `.`, `E` or `ENTER`).
+- The sheet shows each file's slot and, for a named file, an **A7** switch; **PUT ON PADS** switches them all. The pads are those of the project Live shows, and a pad's own settings are reset. If Arc has not read the project yet the sheet says why and only uploads (open Live once with the EP-133 connected, then pick the files again).
+- A zip may hold one beat card (a `.txt` or `.md` with an `ARC BEAT` line). Its sheet opens after the upload, so the chops, the pads and the pattern arrive in one go.
+
+When you cut chops for a user, name the files this way, zip them with the card (`name.arcbeat.txt`) and say: *Device → Add samples → pick the zip → Upload.* Write no `sound` lines for those pads: the slots are chosen at upload.
+
 ## Live: the pads
 
 **Live** mirrors the EP-133 as the user plays it, and works without it. It shows the four groups (A-D) as 3 by 4 grids of pads, printed as on the device: `7 8 9 / 4 5 6 / 1 2 3 / . 0 ENTER`. The user can show all four groups or one big group with A-D keys under it. Pads show the **sound name** read from the device, then listen: it changes nothing on the device unless the user uses EDIT. Without the device Live still shows the pads as last read (**Offline**) or the factory sounds, and plays them on the phone.

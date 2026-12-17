@@ -77,7 +77,9 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import dev.arc.ep133.controller.BrowserUi
 import dev.arc.ep133.controller.UiState
+import dev.arc.ep133.controller.KitTarget
 import dev.arc.ep133.controller.UploadDraftItem
+import dev.arc.ep133.features.ChopKit
 import dev.arc.ep133.features.DeviceBrowser
 import dev.arc.ep133.features.DeviceContents
 import dev.arc.ep133.features.SampleTrim
@@ -950,6 +952,12 @@ fun ColumnScope.UploadSheetContent(
     onUpload: () -> Unit,
     onCancel: () -> Unit,
     onTrim: (Int) -> Unit = {},
+    /** Where the files named for pads go ([KitTarget]); null with no such file. */
+    padsTarget: KitTarget? = null,
+    /** The kit came with a beat card, which opens after the upload. */
+    hasCard: Boolean = false,
+    onToPad: (Int, Boolean) -> Unit = { _, _ -> },
+    onPads: (Boolean) -> Unit = {},
 ) {
     val c = LocalArcColors.current
     Text(FeatureText.UPLOAD_TITLE, style = ArcType.heading, color = c.ink)
@@ -957,6 +965,23 @@ fun ColumnScope.UploadSheetContent(
     val usable = draft.filter { it.wav != null }
     val slots = usable.mapNotNull { it.slot }
     val dup = slots.groupBy { it }.entries.firstOrNull { it.value.size > 1 }?.key
+    // The files named for pads: one switch for them all, the project they go to, or why they can't.
+    val named = usable.filter { it.pad != null }
+    val canPad = padsTarget?.project != null
+    val dupPad = if (canPad) ChopKit.duplicatePad(named.filter { it.toPad }.map { it.pad!! }) else null
+    if (named.isEmpty()) {
+        Text(FeatureText.KIT_HINT, style = ArcType.small, color = c.graphite)
+    } else {
+        val on = canPad && named.any { it.toPad }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                padsTarget?.project?.let { FeatureText.padsOf(it) } ?: FeatureText.padsWait(padsTarget?.why.orEmpty()),
+                style = ArcType.small, color = c.graphite, modifier = Modifier.weight(1f),
+            )
+            if (canPad) SwitchChip(FeatureText.PUT_ON_PADS, FeatureText.PUT_ON_PADS, on) { onPads(!on) }
+        }
+    }
+    if (hasCard) Text(FeatureText.KIT_WITH_CARD, style = ArcType.small, color = c.graphite)
     for ((i, item) in draft.withIndex()) {
         Column(
             Modifier
@@ -990,6 +1015,11 @@ fun ColumnScope.UploadSheetContent(
                 }
                 if (note.isNotEmpty()) Text(note, style = ArcType.small, color = c.graphite)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // The pad the file's name says, as a switch, where the pads can be set.
+                    item.pad?.takeIf { canPad }?.let { pad ->
+                        val name = FeatureText.padName(pad.groupLetter, pad.label)
+                        SwitchChip(name, FeatureText.onPad(name), item.toPad) { onToPad(i, !item.toPad) }
+                    }
                     val t = item.trim
                     Text(
                         if (t != null) FeatureText.trimmed(SampleTrim.seconds(t.last + 1 - t.first, item.sampleRate)) else "",
@@ -1001,8 +1031,9 @@ fun ColumnScope.UploadSheetContent(
         }
     }
     if (dup != null) Text(FeatureText.duplicateSlot(dup), style = ArcType.small, color = c.danger)
+    if (dupPad != null) Text(FeatureText.duplicatePad(FeatureText.padName(dupPad.groupLetter, dupPad.label)), style = ArcType.small, color = c.danger)
     val ready = usable.filter { it.slot != null }
-    val ok = ready.isNotEmpty() && ready.size == usable.size && dup == null && !busy
+    val ok = ready.isNotEmpty() && ready.size == usable.size && dup == null && dupPad == null && !busy
     ArcKey(FeatureText.uploadButton(if (dup == null) ready.size else 0), onUpload, Modifier.fillMaxWidth(), style = KeyStyle.Signal, enabled = ok)
     ArcKey(Strings.CANCEL, onCancel, Modifier.fillMaxWidth(), style = KeyStyle.Quiet)
 }

@@ -162,6 +162,21 @@ object FeatureText {
     fun duplicateSlot(slot: Int) = "Two files are set to slot $slot."
     fun uploaded(n: Int) = "Uploaded ${plural(n, "sound")}."
 
+    // ---------- a kit of chops: files named for their pads, or a zip of them ----------
+    const val KIT_HINT = "A file named for a pad, like A7_kick.wav, also goes on that pad. A zip of them works too."
+    const val PUT_ON_PADS = "PUT ON PADS"
+    const val KIT_WITH_CARD = "This kit has a beat card. It opens after the upload."
+    const val KIT_EMPTY = "No WAV files in this zip."
+
+    /** The pad a file's name says, as a row's key reads: "A7", "A ENTER". */
+    fun padName(group: Char, label: String) = if (label.length > 1) "$group $label" else "$group$label"
+    fun onPad(pad: String) = "On pad $pad"
+    fun padsOf(project: Int) = "The named files go on the pads of project $project. A pad's own settings are reset."
+    fun padsWait(why: String) = "The files will be uploaded, but not put on pads. $why"
+    fun duplicatePad(pad: String) = "Two files are named for pad $pad. Switch one off."
+    fun uploadedOnPads(sounds: Int, pads: Int) = "Uploaded ${plural(sounds, "sound")}, ${plural(pads, "pad")} set."
+    fun padsNotSet(n: Int, why: String) = "${plural(n, "pad")} not set: $why"
+
     // ---------- compare ----------
     const val COMPARE = "Compare with device"
     const val COMPARING = "Comparing"
