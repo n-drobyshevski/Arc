@@ -101,7 +101,20 @@
   pointer-events: none;
 }
 
-/* "TAP ANYWHERE TO CLOSE": ArcType.caps in graphite, centred at 72% of the height. */
+/* Reads the safe area (a notch, a side navigation bar) for the placement. */
+.coach__insets {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* "TAP ANYWHERE TO CLOSE": ArcType.caps in graphite, centred at 72% of the height
+ * (or, a tag there, in the tallest gap between the tags: hintTop sets top). */
 .coach__hint {
   position: absolute;
   left: 50%;
@@ -117,6 +130,49 @@
   text-transform: uppercase;
   /* As the tags: Compose's untrimmed box around a 1.2em line (Manrope 1.366em). */
   padding-block: 0.083em;
+  pointer-events: none;
+}
+
+/* ---------- Try arc (CoachMode): the tour's veil, hole and card ---------- */
+
+/* Only the veil and the card take touches; under the hole the page shows (inert,
+ * or with passThrough the pads alone take them). */
+.coach--tour { pointer-events: none; }
+.coach--tour .coach__veil,
+.coach--tour .coach__card { pointer-events: auto; }
+/* Fading out (the tour steps aside while what its step pointed at is open): taps reach the page at once. */
+.coach--tour[aria-hidden='true'] .coach__veil,
+.coach--tour[aria-hidden='true'] .coach__card { pointer-events: none; }
+/* The tour's veil is not a key: tapping it does nothing. */
+.coach--tour .coach__veil { cursor: default; }
+/* The card's keys show their focus ring only once a key was pressed (the tour opens by itself). */
+.coach--tour:not(.is-keyed) .coach__card :focus-visible { outline: none; }
+
+/* The hole's ring: 3px of signal orange around the cut-out, rounded 12. */
+.coach__hole {
+  position: absolute;
+  box-sizing: border-box;
+  border: 3px solid var(--signal);
+  border-radius: 12px;
+  pointer-events: none;
+}
+
+/* The step card: placed by ui/tourPlace.ts; its content scrolls past maxHeight. */
+.coach__card {
+  position: absolute;
+  left: 16px;
+  top: 45%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  visibility: hidden;
+}
+.coach__card.is-placed { visibility: visible; }
+.coach--tour .coach__card--measure {
+  left: 0;
+  top: 0;
+  max-height: none;
+  overflow: visible;
+  visibility: hidden;
   pointer-events: none;
 }
 
